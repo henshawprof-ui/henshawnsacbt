@@ -53,13 +53,72 @@ const clozeQuestions=[{"q":"Scientific progress depends not only on discovery __
 
 let questions=physicsQuestions;let activeSubject="Physics";let examMode='subject';let answers=Array(questions.length).fill(null),current=0,remaining=90*60,interval=null,submitted=false,candidate='';
 const $=id=>document.getElementById(id);
+
+// Supabase connection: replace these two placeholders with your project's
+// Project URL and publishable (anon) key. Never use a service-role key here.
+const SUPABASE_URL='https://sjxidxibejueebpzuqjy.supabase.co';
+const SUPABASE_ANON_KEY='sb_publishable_MzFBUiDlEvettb0_3NL7cw_k2aivaey';
+
+async function saveResultToSupabase(score){
+  if(!SUPABASE_URL.startsWith('https://') || SUPABASE_URL.includes('PASTE_') || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.includes('PASTE_')){
+    const status=$('databaseStatus');
+    if(status) status.textContent='Database connection not configured yet. Add your Supabase Project URL and publishable key to complete result saving.';
+    return;
+  }
+  const duration=(examMode==='mock'?120*60:90*60)-remaining;
+  const row={
+    candidate_name:candidate,
+    exam_type:examMode,
+    subject:activeSubject,
+    score:score,
+    max_score:questions.length,
+    duration_seconds:Math.max(0,duration),
+    subject_scores:{[activeSubject]:score},
+    submitted_at:new Date().toISOString()
+  };
+  const status=$('databaseStatus');
+  if(status) status.textContent='Saving your result to the database…';
+  try{
+    const response=await fetch(SUPABASE_URL.replace(/\/$/,'')+'/rest/v1/practice_results',{
+      method:'POST',
+      headers:{
+        'apikey':SUPABASE_ANON_KEY,
+        'Authorization':'Bearer '+SUPABASE_ANON_KEY,
+        'Content-Type':'application/json',
+        'Prefer':'return=minimal'
+      },
+      body:JSON.stringify(row)
+    });
+    if(!response.ok){
+      const detail=await response.text();
+      throw new Error('Database returned '+response.status+': '+detail);
+    }
+    if(status) status.textContent='✓ Result successfully saved to the tutor database.';
+  }catch(error){
+    console.error('Supabase result save failed:',error);
+    if(status) status.textContent='Result could not be saved: '+(error.message||'Please check the Supabase connection and insert policy.');
+  }
+}
 function show(el){$(el).classList.remove('hidden')}function hide(el){$(el).classList.add('hidden')}
 function startTest(){candidate=$('candidate').value.trim();if(!candidate){alert('Please enter your full name before starting.');$('candidate').focus();return}hide('home');show('exam');show('navigator');drawGrid();render();interval=setInterval(()=>{remaining--;let m=Math.floor(remaining/60),s=remaining%60;$('timer').textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');if(remaining<=0){clearInterval(interval);submitTest(true)}},1000);window.scrollTo(0,0)}
 function render(){let q=questions[current];$('progressText').textContent=`Question ${current+1} of ${questions.length}`;$('qnum').textContent=`QUESTION ${current+1}`;const passage=$('passage');if(q.p){passage.textContent=q.p;passage.classList.remove('hidden')}else{passage.textContent='';passage.classList.add('hidden')}$('question').textContent=q.q;const diagram=$('qdiagram');if(q.d){diagram.innerHTML=q.d;diagram.classList.remove('hidden')}else{diagram.innerHTML='';diagram.classList.add('hidden')}$('options').innerHTML=q.o.map((v,i)=>`<label class="opt ${answers[current]===i?'selected':''}"><input type="radio" name="answer" value="${i}" ${answers[current]===i?'checked':''}><span><b>${'ABCD'[i]}.</b> ${v}</span></label>`).join('');document.querySelectorAll('input[name="answer"]').forEach(el=>el.addEventListener('change',e=>choose(Number(e.target.value))));$('answered').textContent=answers.filter(x=>x!==null).length;$('progress').style.width=((current+1)/questions.length*100)+'%';$('prevBtn').disabled=current===0;$('nextBtn').textContent=current===questions.length-1?'Review unanswered':'Next →';drawGrid()}
 function choose(i){answers[current]=i;render()}
 function move(d){current=Math.max(0,Math.min(questions.length-1,current+d));render();$('exam').scrollIntoView({behavior:'smooth',block:'start'})}
 function drawGrid(){$('grid').innerHTML=questions.map((q,i)=>`<button type="button" class="${answers[i]!==null?'done':''} ${i===current?'current':''}" data-q="${i}">${i+1}</button>`).join('');document.querySelectorAll('[data-q]').forEach(b=>b.addEventListener('click',()=>{current=Number(b.dataset.q);render();$('exam').scrollIntoView({behavior:'smooth',block:'start'})}))}
-function submitTest(auto=false){if(submitted)return;let blank=answers.filter(x=>x===null).length;submitted=true;clearInterval(interval);let score=questions.reduce((n,q,i)=>n+(answers[i]===q.a?1:0),0);hide('exam');hide('navigator');show('results');$('results').innerHTML=`<div class="eyebrow">Examination completed</div><h2>${activeSubject} CBT Result</h2><p><b>Candidate:</b> ${escapeHtml(candidate)}</p><div class="score">${score}/${questions.length}</div><p style="text-align:center"><span class="tag">${Math.round(score/questions.length*100)}%</span></p><p style="text-align:center">Correct: <b>${score}</b> · Incorrect or unanswered: <b>${questions.length-score}</b></p><p>${score>=80?'Excellent performance!':score>=60?'Good effort. Study the corrections below.':'Keep practising. Review the explanations and try again.'}</p><div class="notice">Your result is displayed on this device. Use Save corrections to export a file, or Print corrections to print it. Results are not automatically sent to the tutor.</div><div class="actions no-print" style="margin:15px 0"><button class="btn primary" id="saveBtn">Save corrections</button><button class="btn secondary" id="printBtn">Print corrections</button><button class="btn secondary" id="retakeBtn">Retake examination</button></div><h3>Answer key and corrections</h3><p class="small">Correct answers and explanations are shown below for revision.</p>`+questions.map((q,i)=>{let ok=answers[i]===q.a;return `<div class="review">${q.p?`<div class="passage">${escapeHtml(q.p)}</div>`:''}<b>${i+1}. ${escapeHtml(q.q)}</b>${q.d?`<div class="qdiagram">${q.d}</div>`:''}<p class="${ok?'correct':'wrong'}">Your answer: ${answers[i]===null?'Not answered':('ABCD'[answers[i]]+'. '+escapeHtml(q.o[answers[i]]))} ${ok?'✓':'✗'}</p><p class="correct">Correct answer: ${'ABCD'[q.a]}. ${escapeHtml(q.o[q.a])}</p><p>${escapeHtml(q.e)}</p></div>`}).join('');$('saveBtn').addEventListener('click',saveCorrections);$('printBtn').addEventListener('click',()=>window.print());$('retakeBtn').addEventListener('click',()=>location.reload());$('results').scrollIntoView({behavior:'smooth',block:'start'})}
+function submitTest(auto=false){
+  if(submitted)return;
+  let blank=answers.filter(x=>x===null).length;
+  submitted=true;
+  clearInterval(interval);
+  let score=questions.reduce((n,q,i)=>n+(answers[i]===q.a?1:0),0);
+  hide('exam');hide('navigator');show('results');
+  $('results').innerHTML=`<div class="eyebrow">Examination completed</div><h2>${activeSubject} CBT Result</h2><p><b>Candidate:</b> ${escapeHtml(candidate)}</p><div class="score">${score}/${questions.length}</div><p style="text-align:center"><span class="tag">${Math.round(score/questions.length*100)}%</span></p><p style="text-align:center">Correct: <b>${score}</b> · Incorrect or unanswered: <b>${questions.length-score}</b></p><p>${score>=80?'Excellent performance!':score>=60?'Good effort. Study the corrections below.':'Keep practising. Review the explanations and try again.'}</p><div id="databaseStatus" class="notice" role="status" aria-live="polite">Sending your result to the tutor database…</div><div class="actions no-print" style="margin:15px 0"><button class="btn primary" id="saveBtn">Save corrections</button><button class="btn secondary" id="printBtn">Print corrections</button><button class="btn secondary" id="retakeBtn">Retake examination</button></div><h3>Answer key and corrections</h3><p class="small">Correct answers and explanations are shown below for revision.</p>`+questions.map((q,i)=>{let ok=answers[i]===q.a;return `<div class="review">${q.p?`<div class="passage">${escapeHtml(q.p)}</div>`:''}<b>${i+1}. ${escapeHtml(q.q)}</b>${q.d?`<div class="qdiagram">${q.d}</div>`:''}<p class="${ok?'correct':'wrong'}">Your answer: ${answers[i]===null?'Not answered':('ABCD'[answers[i]]+'. '+escapeHtml(q.o[answers[i]]))} ${ok?'✓':'✗'}</p><p class="correct">Correct answer: ${'ABCD'[q.a]}. ${escapeHtml(q.o[q.a])}</p><p>${escapeHtml(q.e)}</p></div>`}).join('');
+  $('saveBtn').addEventListener('click',saveCorrections);
+  $('printBtn').addEventListener('click',()=>window.print());
+  $('retakeBtn').addEventListener('click',()=>location.reload());
+  saveResultToSupabase(score);
+  $('results').scrollIntoView({behavior:'smooth',block:'start'});
+}
 
 async function saveCorrections(){
   const safeName=(candidate||'Candidate').replace(/[^a-z0-9_-]+/gi,'_');
