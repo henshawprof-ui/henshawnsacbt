@@ -72,6 +72,7 @@ async function saveResultToSupabase(score){
     subject:activeSubject,
     score:score,
     max_score:questions.length,
+    total_questions:questions.length,
     duration_seconds:Math.max(0,duration),
     subject_scores:{[activeSubject]:score},
     submitted_at:new Date().toISOString()
