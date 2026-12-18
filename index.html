@@ -71,6 +71,7 @@ async function saveResultToSupabase(score){
     exam_type:examMode,
     subject:activeSubject,
     score:score,
+    correct_answers:score,
     max_score:questions.length,
     total_questions:questions.length,
     duration_seconds:Math.max(0,duration),
